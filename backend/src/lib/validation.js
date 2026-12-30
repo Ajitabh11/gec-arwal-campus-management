@@ -5,13 +5,14 @@ export const fail=(status,message)=>{throw new AppError(status,message)};
 export const objectId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/i.test(value);
 export const departments=['CSE','ECE','Civil','Mechanical','Electrical','Administration','Other'];
 const str=(max=160)=>({type:'string',max});
+const optionalStr=max=>({type:'string',max,optional:true});
 const choice=values=>({type:'enum',values});
 const ref=model=>({type:'ref',model});
 const date={type:'date'};
 const email={type:'email'};
 const number=(min,max)=>({type:'number',min,max});
 export const records={
- teachers:{model:'Teacher',fields:{name:str(),email,department:choice(departments),status:choice(['Active','Inactive'])}},
+ teachers:{model:'Teacher',fields:{name:str(),email,department:choice(departments),status:choice(['Active','Inactive']),employeeId:optionalStr(50),designation:optionalStr(120),qualification:optionalStr(200),phone:optionalStr(40),bio:optionalStr(1500)}},
  students:{model:'Student',fields:{name:str(),email,department:choice(departments),year:choice(['1st','2nd','3rd','4th']),status:choice(['Active','Inactive'])}},
  parents:{model:'Parent',fields:{name:str(),email,studentId:ref('Student'),status:choice(['Active','Inactive'])}},
  subjects:{model:'Subject',fields:{name:str(),department:choice(departments),teacherId:ref('Teacher'),status:choice(['Active','Inactive'])}},
@@ -33,9 +34,9 @@ export function validateFields(input,fields,{partial=false,extras=[]}={}){
  const result={};
  for(const key of Object.keys(input))if(!Object.hasOwn(fields,key)&&!extras.includes(key))fail(400,'Unknown field: '+key);
  for(const [key,spec] of Object.entries(fields)){
-  if(!Object.hasOwn(input,key)){if(!partial)fail(400,key+' is required.');continue}
+  if(!Object.hasOwn(input,key)){if(!partial&&!spec.optional)fail(400,key+' is required.');continue}
   let value=input[key];
-  if(spec.type==='string'){if(typeof value!=='string'||!(value=value.trim())||value.length>spec.max)fail(400,key+' is invalid.')}
+  if(spec.type==='string'){if(typeof value!=='string'||((value=value.trim())===''&&!spec.optional)||value.length>spec.max)fail(400,key+' is invalid.')}
   if(spec.type==='email'){if(!validEmail(value))fail(400,'Enter a valid email address.');value=value.trim().toLowerCase()}
   if(spec.type==='enum'&&!spec.values.includes(value))fail(400,key+' is invalid.');
   if(spec.type==='ref'&&!objectId(value))fail(400,key+' is invalid.');

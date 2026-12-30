@@ -1,10 +1,13 @@
 import express from 'express';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import auth from './routes/auth.js';
 import account from './routes/account.js';
 import records from './routes/records.js';
+import upgrades from './routes/upgrades.js';
+import {Audit} from './models/index.js';
 import {AppError} from './lib/validation.js';
 export function createApp(){
  const app=express();app.disable('x-powered-by');
@@ -20,7 +23,9 @@ export function createApp(){
   next();
  });
  app.get('/api/health',(req,res)=>res.status(mongoose.connection.readyState===1?200:503).json({status:mongoose.connection.readyState===1?'ok':'database unavailable'}));
- app.use('/api/auth',auth);app.use('/api/account',account);app.use('/api',records);
+ app.use('/api/auth',auth);app.use('/api/account',account);app.use('/api/upgrade',rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Please retry shortly.'}}),upgrades);
+ app.use('/api',(req,res,next)=>{if(['POST','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(req.user&&res.statusCode<300)Audit.create({actor:req.user.name,action:req.method,target:req.path.slice(0,200)}).catch(()=>{});});next()});
+ app.use('/api',records);
  app.use((req,res)=>res.status(404).json({error:'Not found.'}));
  app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);

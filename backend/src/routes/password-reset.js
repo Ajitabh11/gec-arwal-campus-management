@@ -13,7 +13,7 @@ const genericMessage='If an active account exists for this email, a verification
 const invalidCode='Invalid or expired code. Request a new code if necessary.';
 const run=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 const limiter=limit=>rateLimit({windowMs:15*60*1000,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many attempts. Please wait up to 15 minutes before trying again.'}});
-function config(){
+export function config(){
  const provider=(process.env.EMAIL_PROVIDER||'smtp').trim().toLowerCase();
  const secret=process.env.RESET_OTP_SECRET||'';
  if(!/^[a-f0-9]{64}$/i.test(secret))fail(503,'Password reset is not configured. Contact your administrator.');

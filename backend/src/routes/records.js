@@ -1,15 +1,18 @@
 import express from 'express';
+import {randomBytes} from 'node:crypto';
+import {parseTeacherPhoto} from '../lib/teacher-photo.js';
 import {models,User,Session} from '../models/index.js';
 import {records,validateFields,validatePassword,objectId,currentDate,fail} from '../lib/validation.js';
 import {canRead,canWrite,registrationFields,resources} from '../lib/policy.js';
 import {authenticate} from '../lib/session.js';
+import {queueRegistration,queueAnnouncement} from '../lib/notifications.js';
 import {createLinkedAccount,syncLinkedAccount} from '../lib/accounts.js';
 const router=express.Router();
 router.use(authenticate);
 const run=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 const modelByName=name=>name==='User'?User:Object.values(models).find(m=>m.modelName===name);
 function assertResource(resource){if(!Object.hasOwn(models,resource))fail(404,'Unknown resource.')}
-async function scope(user,resource){
+export async function scope(user,resource){
  if(!canRead(user.role,resource))fail(403,'Access denied.');
  if(user.role==='admin')return {};
  if(resource==='messages')return {$or:[{senderId:user._id},{recipientId:user._id,status:'Sent'}]};
@@ -48,7 +51,7 @@ function serialize(doc,resource){
  return out;
 }
 async function list(user,resource){return (await expand(models[resource].find(await scope(user,resource)).sort({createdAt:-1}).limit(2000),resource).lean()).map(row=>serialize(row,resource))}
-async function getRow(user,resource,id){
+export async function getRow(user,resource,id){
  if(!objectId(id))fail(400,'Invalid ID.');
  const doc=await models[resource].findOne({$and:[{_id:id},await scope(user,resource)]});
  if(!doc)fail(404,'Record not found.');return doc;
@@ -82,6 +85,21 @@ router.get('/dashboard',run(async(req,res)=>{
  const users=await User.find({active:true,...(req.user.role==='admin'?{}:{role:'admin'})}).select('name role').lean();
  res.json({data,recipients:users.map(u=>({id:String(u._id),name:u.name,role:u.role}))});
 }));
+// The list contains only a photo version, never the image bytes.
+router.get('/teachers/:id/photo',run(async(req,res)=>{
+ const doc=await getRow(req.user,'teachers',req.params.id);
+ const photo=await models.teachers.findById(doc._id).select('+photoData');
+ if(!photo?.photoData?.length)fail(404,'No teacher photo.');
+ res.set('Cache-Control','private, no-store');res.type('jpeg').send(Buffer.from(photo.photoData));
+}));
+router.patch('/teachers/:id/photo',run(async(req,res)=>{
+ if(!canWrite(req.user.role,'teachers','PATCH'))fail(403,'Access denied.');
+ const doc=await getRow(req.user,'teachers',req.params.id);
+ const photo=parseTeacherPhoto(req.body?.photo);
+ const photoVersion=photo?randomBytes(8).toString('hex'):'';
+ await models.teachers.updateOne({_id:doc._id},photo?{$set:{photoData:photo,photoVersion}}:{$set:{photoVersion},$unset:{photoData:1}});
+ res.json({photoVersion});
+}));
 router.get('/:resource',run(async(req,res)=>{const r=req.params.resource;assertResource(r);res.json({data:await list(req.user,r)})}));
 router.get('/:resource/:id',run(async(req,res)=>{const r=req.params.resource;assertResource(r);const doc=await getRow(req.user,r,req.params.id);res.json({data:serialize(await expand(models[r].findById(doc._id),r),r)})}));
 router.post('/:resource',run(async(req,res)=>{
@@ -106,6 +124,8 @@ router.post('/:resource',run(async(req,res)=>{
   try{await createLinkedAccount(r==='teachers'?'teacher':'student',doc,password)}
   catch(e){await models[r].deleteOne({_id:doc._id});throw e}
  }
+ if(r==='registrations')await queueRegistration(doc).catch(()=>{});
+ if(r==='announcements'&&doc.status==='Published')await queueAnnouncement(doc).catch(()=>{});
  res.status(201).json({data:serialize(await expand(models[r].findById(doc._id),r),r)});
 }));
 router.patch('/:resource/:id',run(async(req,res)=>{
@@ -117,19 +137,22 @@ router.patch('/:resource/:id',run(async(req,res)=>{
  const data=validateFields(input,records[r].fields,{partial:true});
  if(!Object.keys(data).length&&!password)fail(400,'No changes supplied.');
  await validateRefs(r,data);await accountAvailable(r,data,doc);
- if(r==='registrations')await checkRegistration({...doc.toObject(),...data},doc._id);
+ if(r==='registrations'){if(doc.checkedInAt&&(data.status&&data.status!==doc.status||data.eventId&&String(data.eventId)!==String(doc.eventId)||data.studentId&&String(data.studentId)!==String(doc.studentId)))fail(409,'Checked-in registration cannot be reassigned or revoked.');await checkRegistration({...doc.toObject(),...data},doc._id);}
  if(r==='messages'&&data.recipientId)await checkMessage(u,data.recipientId);
  const original=doc.toObject();Object.assign(doc,data);await doc.save();
  if(['teachers','students'].includes(r)){
   try{await syncLinkedAccount(r==='teachers'?'teacher':'student',doc,password)}
   catch(e){await models[r].updateOne({_id:doc._id},{$set:Object.fromEntries(Object.keys(records[r].fields).map(k=>[k,original[k]]))});throw e}
  }
+ if(r==='registrations'&&data.status&&original.status!==doc.status)await queueRegistration(doc).catch(()=>{});
+ if(r==='announcements'&&original.status!==doc.status&&doc.status==='Published')await queueAnnouncement(doc).catch(()=>{});
  res.json({data:serialize(await expand(models[r].findById(doc._id),r),r)});
 }));
 router.delete('/:resource/:id',run(async(req,res)=>{
  const r=req.params.resource;assertResource(r);const u=req.user;
  if(!canWrite(u.role,r,'DELETE'))fail(403,'Access denied.');
  const doc=await getRow(u,r,req.params.id);
+ if(r==='registrations'&&doc.checkedInAt)fail(409,'Checked-in registration cannot be deleted.');
  if(u.role==='student'&&doc.status!=='Pending')fail(409,'Only pending registrations can be withdrawn.');
  // Preserve referential integrity: remove or archive linked records first.
  for(const [related,cfg] of Object.entries(records)){

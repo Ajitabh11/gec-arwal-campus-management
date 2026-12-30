@@ -1,0 +1,16 @@
+{
+  "name":"campusevents-fullstack",
+  "version":"1.0.0",
+  "private":true,
+  "workspaces":["frontend","backend"],
+  "scripts":{
+    "dev:frontend":"npm run dev -w frontend",
+    "dev:backend":"npm run dev -w backend",
+    "build":"npm run build -w frontend",
+    "start:frontend":"npm run start -w frontend",
+    "start:backend":"npm run start -w backend",
+    "seed:admin":"npm run seed:admin -w backend",
+    "seed:demo":"npm run seed:demo -w backend",
+    "test":"npm run test -w backend"
+  }
+}

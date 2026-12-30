@@ -16,7 +16,7 @@ export const definitions={
  messages:{label:'Messages',single:'message',description:'Communicate with college administration.',fields:[f('name','Subject'),f('recipientId','Recipient','ref','recipients'),f('description','Message','textarea'),f('date','Date','date'),f('status','Status','select',['Sent','Draft'])],columns:['name','senderId','recipientId','date','status']},
  announcements:{label:'Announcements',single:'announcement',description:'Keep the college community informed.',fields:[f('name','Title'),f('description','Announcement','textarea'),f('date','Date','date'),f('status','Status','select',pubStatus)],columns:['name','authorId','date','status']},
 };
-export const menuFor=role=>role==='admin'?['dashboard','teachers','students','parents','subjects','exams','results','events','registrations','messages','announcements','admin']:role==='teacher'?['dashboard','students','subjects','exams','results','events','registrations','messages','announcements']:['dashboard','events','registrations','results','messages','announcements'];
+export const menuFor=role=>role==='admin'?['dashboard','teachers','students','parents','subjects','exams','results','events','registrations','messages','announcements','admin']:role==='teacher'?['dashboard','students','subjects','exams','results','events','registrations','messages','announcements']:['dashboard','teachers','events','registrations','results','messages','announcements'];
 export const canCreate=(role,key)=>role==='admin'||key==='messages';
 export const canEdit=(role,key)=>role==='admin'||(role==='teacher'&&key==='registrations');
 export const canDelete=(role,key,row)=>role==='admin'||(role==='student'&&key==='registrations'&&row.status==='Pending');

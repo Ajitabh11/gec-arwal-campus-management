@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import Link from 'next/link';
+import CampusStrip from './CampusStrip';
 import {ArrowUp,Pause,Play,RotateCcw} from 'lucide-react';
 import './campus-motion.css';
 
@@ -85,7 +85,7 @@ function pixelField(host,paused){
 export function CampusFooter(){
  const ref=useRef(),field=useRef(),[paused,setPaused]=useState(false);
  useEffect(()=>{field.current=pixelField(ref.current,paused);return()=>field.current.destroy()},[paused]);
- return <footer className="campus-foot"><div className="pixel-field" ref={ref} aria-hidden="true"/><div className="foot-links"><strong>GEC Arwal</strong><Link href="/events">Events</Link><Link href="/announcements">Announcements</Link><div><button className="draw-control" aria-label="Reset pixel drawing" onClick={()=>field.current?.reset()}><RotateCcw size={17}/></button><button className="draw-control" aria-label={paused?'Enable motion':'Pause motion'} onClick={()=>setPaused(v=>!v)}>{paused?<Play size={17}/>:<Pause size={17}/>}</button><button aria-label="Back to top" onClick={()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}><ArrowUp size={19}/></button></div></div></footer>
+ return <footer className="campus-foot"><div className="pixel-field" ref={ref} aria-hidden="true"/><div className="foot-links"><div><button className="draw-control" aria-label="Reset pixel drawing" onClick={()=>field.current?.reset()}><RotateCcw size={17}/></button><button className="draw-control" aria-label={paused?'Enable motion':'Pause motion'} onClick={()=>setPaused(v=>!v)}>{paused?<Play size={17}/>:<Pause size={17}/>}</button><button aria-label="Back to top" onClick={()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}><ArrowUp size={19}/></button></div></div><CampusStrip/></footer>
 }
 const hints={'/':'View campus overview','/events':'Browse events and venues','/registrations':'Review registrations and passes','/messages':'Open messages','/teachers':'View faculty profiles','/students':'Browse student records','/profile':'Manage your profile','/settings':'Notification preferences','/announcements':'Read campus notices','/admin':'Reports, imports and audit log','/parents':'View guardian contacts','/subjects':'View assigned subjects','/exams':'View exam schedule','/results':'View results'};
 export function CampusHints(){

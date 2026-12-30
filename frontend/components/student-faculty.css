@@ -1,0 +1,9 @@
+.faculty-card{background:linear-gradient(150deg,#ecf8f4,white 42%);position:relative}
+.faculty-card:is(:hover,:focus-visible){border-color:#73b99f;box-shadow:0 9px 22px #10364b10}
+@media(prefers-reduced-motion:no-preference){
+ .faculty-card,.faculty-in{animation:facultyReveal .28s ease-out backwards;animation-delay:calc(var(--i,0)*32ms)}
+ .faculty-card,.faculty-card svg{transition:transform .22s,border-color .22s,box-shadow .22s}
+ .faculty-card:is(:hover,:focus-visible){transform:translateY(-3px)}
+ .faculty-card:is(:hover,:focus-visible) svg{transform:translate(2px,-2px)}
+ @keyframes facultyReveal{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+}

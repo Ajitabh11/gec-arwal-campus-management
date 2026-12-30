@@ -1,3 +1,4 @@
+import faculty from './faculty.js';
 import express from 'express';
 import {randomBytes} from 'node:crypto';
 import {parseTeacherPhoto} from '../lib/teacher-photo.js';
@@ -9,6 +10,7 @@ import {queueRegistration,queueAnnouncement} from '../lib/notifications.js';
 import {createLinkedAccount,syncLinkedAccount} from '../lib/accounts.js';
 const router=express.Router();
 router.use(authenticate);
+router.use('/faculty',faculty);
 const run=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 const modelByName=name=>name==='User'?User:Object.values(models).find(m=>m.modelName===name);
 function assertResource(resource){if(!Object.hasOwn(models,resource))fail(404,'Unknown resource.')}

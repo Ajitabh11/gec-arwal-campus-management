@@ -8,7 +8,7 @@ const items={
  results:['Results',ChartColumn],events:['Events',CalendarDays],registrations:['Registrations',ClipboardCheck],
  announcements:['Notices',Megaphone],messages:['Messages',MessageCircle],profile:['Profile',UserRound]
 };
-const left={admin:['teachers','students','subjects'],teacher:['students','subjects','results'],student:['profile','results','messages']};
+const left={admin:['teachers','students','subjects'],teacher:['students','subjects','results'],student:['teachers','results','messages']};
 export default function CampusMap({role,data}){
  const box=useRef(null),[pin,setPin]=useState(false),[step,setStep]=useState(0),[lit,setLit]=useState(-1);
  useEffect(()=>{

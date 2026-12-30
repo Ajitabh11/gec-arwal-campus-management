@@ -12,26 +12,43 @@ const MAX_ATTEMPTS=5;
 const genericMessage='If an active account exists for this email, a verification code will be sent. Check your inbox and spam folder.';
 const invalidCode='Invalid or expired code. Request a new code if necessary.';
 const run=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-const limiter=limit=>rateLimit({windowMs:15*60*1000,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many attempts. Try again later.'}});
+const limiter=limit=>rateLimit({windowMs:15*60*1000,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many attempts. Please wait up to 15 minutes before trying again.'}});
 function config(){
+ const provider=(process.env.EMAIL_PROVIDER||'smtp').trim().toLowerCase();
+ const secret=process.env.RESET_OTP_SECRET||'';
+ if(!/^[a-f0-9]{64}$/i.test(secret))fail(503,'Password reset is not configured. Contact your administrator.');
+ if(provider==='brevo'){
+  const email=(process.env.BREVO_SENDER_EMAIL||'').trim();
+  const apiKey=(process.env.BREVO_API_KEY||'').trim();
+  if(!validEmail(email)||!apiKey)fail(503,'Password reset is not configured. Contact your administrator.');
+  return {provider,email,apiKey,secret};
+ }
+ if(provider!=='smtp')fail(503,'Password reset is not configured. Contact your administrator.');
  const email=(process.env.SMTP_USER||'').trim();
  const password=(process.env.SMTP_APP_PASSWORD||'').replace(/\s/g,'');
- const secret=process.env.RESET_OTP_SECRET||'';
- if(!validEmail(email)||!password||!/^[a-f0-9]{64}$/i.test(secret))fail(503,'Password reset is not configured. Contact your administrator.');
- return {email,password,secret};
+ if(!validEmail(email)||!password)fail(503,'Password reset is not configured. Contact your administrator.');
+ return {provider,email,password,secret};
 }
 function address(value){if(!validEmail(value))fail(400,'Enter a valid email address.');return value.trim().toLowerCase()}
 export function otpDigest(secret,email,passwordHash,code){return createHmac('sha256',secret).update(JSON.stringify([email,passwordHash,code])).digest('hex')}
 const getCode=()=>String(randomInt(0,1000000)).padStart(6,'0');
-async function sendMail(settings,to,subject,text){
+export async function sendMail(settings,to,subject,text){
+ if(settings.provider==='brevo'){
+  const response=await fetch('https://api.brevo.com/v3/smtp/email',{
+   method:'POST',headers:{'api-key':settings.apiKey,'Content-Type':'application/json',Accept:'application/json'},
+   signal:AbortSignal.timeout(15000),body:JSON.stringify({sender:{name:'GEC Arwal Campus',email:settings.email},to:[{email:to}],subject,textContent:text})
+  });
+  if(!response.ok){await response.body?.cancel();const error=new Error('Email provider rejected request');error.code='BREVO_HTTP_'+response.status;throw error;}
+  await response.body?.cancel();return;
+ }
  const transport=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:settings.email,pass:settings.password},connectionTimeout:15000,greetingTimeout:15000,socketTimeout:30000});
  await transport.sendMail({from:{name:'GEC Arwal Campus',address:settings.email},to:{address:to},subject,text});
 }
 // Dependency injection permits testing without sending real mail.
 export function createPasswordResetRouter({users=User,sessions=Session,mail=sendMail}={}){
  const router=express.Router();
- router.post('/forgot-password',limiter(6),run(async(req,res)=>{
-  const email=address(req.body?.email);const settings=config();
+ router.post('/forgot-password',run(async(req,res,next)=>{res.locals.resetSettings=config();next()}),limiter(6),run(async(req,res)=>{
+  const email=address(req.body?.email);const settings=res.locals.resetSettings;
   // Respond before account lookup/email delivery to avoid disclosing account existence.
   res.status(202).json({message:genericMessage});
   try{

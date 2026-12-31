@@ -1,3 +1,4 @@
+import {waitUntil} from '@vercel/functions';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import {createHmac,randomInt} from 'node:crypto';
@@ -49,22 +50,28 @@ export function createPasswordResetRouter({users=User,sessions=Session,mail=send
  const router=express.Router();
  router.post('/forgot-password',run(async(req,res,next)=>{res.locals.resetSettings=config();next()}),limiter(6),run(async(req,res)=>{
   const email=address(req.body?.email);const settings=res.locals.resetSettings;
-  // Respond before account lookup/email delivery to avoid disclosing account existence.
-  res.status(202).json({message:genericMessage});
+  // Keep the response uniform. Register delivery before completing the HTTP request.
+  const delivery=(async()=>{
+  console.info('OTP_REQUEST');
   try{
    const user=await users.findOne({email,active:true}).select('+passwordHash');
-   if(!user)return;
+   if(!user){console.info('OTP_NO_ACTIVE_ACCOUNT');return;}
    const now=new Date(),code=getCode();
    const digest=otpDigest(settings.secret,email,user.passwordHash,code);
    const result=await users.updateOne({_id:user._id,email,active:true,passwordHash:user.passwordHash,$or:[{'passwordReset.sentAt':{$exists:false}},{'passwordReset.sentAt':{$lte:new Date(now.getTime()-COOLDOWN)}}]},{$set:{passwordReset:{digest,expiresAt:new Date(now.getTime()+OTP_LIFETIME),sentAt:now,attempts:0}}});
-   if(!result.modifiedCount)return;
+   if(!result.modifiedCount){console.info('OTP_COOLDOWN_OR_CHANGED');return;}
    try{
     await mail(settings,email,'GEC Arwal Campus password reset code',`Your password reset code is ${code}. It expires in 10 minutes. Do not share this code. If you did not request it, ignore this email.`);
+    console.info('OTP_PROVIDER_ACCEPTED');
    }catch(error){
+    const reason=String(error?.code||error?.name||'');
+    console.error('OTP_SEND_FAILED',/^(BREVO_HTTP_[0-9]{3}|EAUTH|ETIMEDOUT|TimeoutError|AbortError|TypeError)$/.test(reason)?reason:'OTHER');
     await users.updateOne({_id:user._id,'passwordReset.digest':digest},{$unset:{passwordReset:1}});
-    console.error('Password reset email could not be delivered:',error.code||error.name||'Error');
    }
-  }catch(error){console.error('Password reset request failed:',error.name||'Error')}
+  }catch{console.error('OTP_DATABASE_ERROR')}
+  })();
+  waitUntil(delivery);
+  res.status(202).json({message:genericMessage});
  }));
  router.post('/reset-password',limiter(20),run(async(req,res)=>{
   const {email:raw,otp,newPassword,confirmPassword}=req.body||{};
@@ -88,8 +95,10 @@ export function createPasswordResetRouter({users=User,sessions=Session,mail=send
   if(!result.modifiedCount)fail(400,invalidCode);
   await sessions.deleteMany({userId:user._id});
   res.clearCookie('campus_session',{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',path:'/'});
+  waitUntil((async()=>{
+  try{await mail(settings,email,'GEC Arwal Campus password changed','Your campus portal password was changed. If this was not you, contact your campus administrator immediately.')}catch(error){console.error('OTP_CHANGE_NOTIFICATION_FAILED')}
+  })());
   res.json({message:'Password updated. Sign in using your new password.'});
-  try{await mail(settings,email,'GEC Arwal Campus password changed','Your campus portal password was changed. If this was not you, contact your campus administrator immediately.')}catch(error){console.error('Password change notification failed:',error.code||error.name||'Error')}
  }));
  return router;
 }
